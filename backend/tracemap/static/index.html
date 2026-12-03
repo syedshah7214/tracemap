@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TraceMap — service dependency risks from traces</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23140a2e'/%3E%3Ccircle cx='8' cy='16' r='3.5' fill='%23ff3df2'/%3E%3Ccircle cx='24' cy='8' r='3.5' fill='%2300f0ff'/%3E%3Ccircle cx='24' cy='24' r='3.5' fill='%2300f0ff'/%3E%3Cpath d='M11 15l10-6M11 17l10 6' stroke='%23b9a7ff' stroke-width='2'/%3E%3C/svg%3E" />
+<style>
+:root { --bg:#0b0618; --panel:#140c2b; --line:#2b1d55; --text:#ece6ff; --muted:#a397cc; --pink:#ff3df2; --cyan:#00f0ff; --violet:#8b5cf6; --red:#ff4d6d; --amber:#ffb020; --green:#3dffa8; --f:"Inter","Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono",Consolas,monospace; }
+* { box-sizing:border-box; } html,body { margin:0; color:var(--text); font:14px/1.55 var(--f); background:radial-gradient(900px 500px at 15% -5%,rgba(255,61,242,.16),transparent 60%),radial-gradient(900px 600px at 100% 10%,rgba(0,240,255,.10),transparent 60%),var(--bg); min-height:100vh; }
+header { display:flex; align-items:center; gap:14px; padding:16px 30px; border-bottom:1px solid var(--line); backdrop-filter:blur(8px); }
+.logo { font-weight:800; font-size:19px; letter-spacing:-.01em; display:flex; align-items:center; gap:10px; }
+.logo span { background:linear-gradient(90deg,var(--pink),var(--cyan)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.seg { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+button, .btn { font:600 12.5px var(--f); color:var(--text); background:#1c1240; border:1px solid var(--line); border-radius:999px; padding:7px 14px; cursor:pointer; }
+button.on { border-color:var(--pink); box-shadow:0 0 0 1px var(--pink) inset, 0 0 18px rgba(255,61,242,.35); }
+button:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+main { max-width:1440px; margin:0 auto; padding:24px 30px 60px; }
+h1 { font-size:clamp(24px,3vw,38px); letter-spacing:-.03em; margin:0 0 6px; } h1 b { color:var(--cyan); text-shadow:0 0 18px rgba(0,240,255,.5); }
+.lede { color:#cfc4f5; max-width:900px; margin:0 0 18px; }
+.stats { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.stat { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+.stat .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:700; } .stat .v { font-size:24px; font-weight:800; }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; }
+.panel h2 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; }
+#graph svg { width:100%; height:auto; display:block; }
+.edge { fill:none; } .node rect { rx:10; } .node text { font:600 12px var(--f); fill:#fff; pointer-events:none; } .node .sub { font:500 10px var(--mono); fill:#d8ccff; }
+.node { cursor:pointer; } .node:hover rect, .node.sel rect { stroke:var(--cyan); stroke-width:2.5; filter:drop-shadow(0 0 10px rgba(0,240,255,.7)); }
+.key { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:var(--muted); margin-top:8px; } .key i { display:inline-block; width:18px; height:3px; margin-right:6px; vertical-align:middle; }
+.finding { padding:10px 12px; border-radius:12px; background:#1a1036; border:1px solid var(--line); margin-bottom:8px; font-size:13px; }
+.finding .t { display:flex; gap:8px; align-items:center; margin-bottom:3px; } .finding b { font-size:13px; }
+.sev { font:800 10px var(--f); letter-spacing:.06em; padding:2px 7px; border-radius:6px; }
+.sev.high { background:rgba(255,77,109,.18); color:var(--red); } .sev.medium { background:rgba(255,176,32,.16); color:var(--amber); } .sev.low { background:rgba(0,240,255,.12); color:var(--cyan); }
+.kv { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0 12px; } .kv div { background:#1a1036; border-radius:10px; padding:8px 10px; } .kv span { font-size:11px; color:var(--muted); display:block; } .kv b { font:700 14px var(--mono); }
+.deps { font-size:12.5px; color:#d8ccff; } .chip { display:inline-block; margin:2px; padding:2px 8px; border-radius:999px; background:#22164a; font-size:11.5px; }
+.chart .grid { stroke:#24184a; } .chart .tick { fill:#9a8fc4; font:10px var(--f); } .chart .lbl { fill:#e8e0ff; }
+.empty { color:var(--muted); }
+footer { text-align:center; color:var(--muted); font-size:12.5px; padding:22px; }
+@media (max-width:1100px) { .layout { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(3,minmax(0,1fr)); } main { padding:18px 14px; } header { flex-wrap:wrap; padding:14px; } }
+</style>
+</head>
+<body>
+<header><div class="logo"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="16" r="3.5" fill="#ff3df2"/><circle cx="24" cy="8" r="3.5" fill="#00f0ff"/><circle cx="24" cy="24" r="3.5" fill="#00f0ff"/><path d="M11 15l10-6M11 17l10 6" stroke="#b9a7ff" stroke-width="2"/></svg><span>TraceMap</span></div>
+<div class="seg" id="samples" role="group" aria-label="Trace samples"></div><label class="btn" for="file">upload traces</label><input id="file" type="file" accept=".json,application/json" hidden /></header>
+<main>
+  <h1>Your architecture diagram is wrong. <b>The traces are not.</b></h1>
+  <p class="lede">TraceMap builds the real service graph from distributed traces (simple JSON or a Jaeger export) and finds what breaks you at 3 a.m.:
+  single points of failure, circular dependencies, the service that owns the critical path, and where errors really start.</p>
+  <section class="stats" id="stats"></section>
+  <section class="layout">
+    <div class="panel"><h2>Service graph · click a service</h2><div id="graph"></div>
+      <div class="key"><span><i style="background:#8b5cf6"></i>call (width = traffic)</span><span><i style="background:#ff4d6d"></i>errors &gt; 2 %</span><span><i style="background:repeating-linear-gradient(90deg,#ff3df2 0 4px,transparent 4px 7px)"></i>cycle</span><span>node colour = error rate · ring = single point of failure</span></div></div>
+    <div class="panel" id="side"></div>
+  </section>
+  <section class="layout" style="margin-top:16px">
+    <div class="panel"><h2>Who owns the critical path?</h2><div id="cp"></div></div>
+    <div class="panel"><h2>Findings</h2><div id="findings" style="max-height:430px;overflow:auto;padding-right:4px"></div></div>
+  </section>
+</main>
+<footer>TraceMap · critical-path extraction · Tarjan articulation points & SCCs · Python + FastAPI</footer>
+<script>
+/* Tiny dependency-free SVG charts shared by the dashboards. */
+const Charts = (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; };
+  const nice = (v) => { if (!isFinite(v) || v === 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v)))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
+  const fmt = (v) => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + "M" : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + "k" : Math.abs(v) >= 10 ? v.toFixed(0) : +v.toFixed(2) + "";
+  function frame(host, { width = 640, height = 220, pad = { l: 44, r: 12, t: 12, b: 26 } } = {}) {
+    host.innerHTML = "";
+    const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, class: "chart", role: "img" }, host);
+    return { svg, width, height, pad, iw: width - pad.l - pad.r, ih: height - pad.t - pad.b };
+  }
+  function axes(f, yMin, yMax, labels, opts = {}) {
+    const g = el("g", { class: "axes" }, f.svg);
+    for (let i = 0; i <= 4; i++) {
+      const v = yMin + ((yMax - yMin) * i) / 4, y = f.pad.t + f.ih - (f.ih * i) / 4;
+      el("line", { x1: f.pad.l, x2: f.pad.l + f.iw, y1: y, y2: y, class: "grid" }, g);
+      el("text", { x: f.pad.l - 6, y: y + 4, "text-anchor": "end", class: "tick" }, g).textContent = (opts.yFmt || fmt)(v);
+    }
+    const n = labels.length, step = Math.max(1, Math.ceil(n / (opts.xTicks || 6)));
+    labels.forEach((l, i) => { if (i % step) return; const x = f.pad.l + (n <= 1 ? 0 : (f.iw * i) / (n - 1)); el("text", { x, y: f.height - 6, "text-anchor": "middle", class: "tick" }, g).textContent = l; });
+  }
+  /** series: [{name, values, color, area?, dash?}] ; marks: [{index, color, label}] ; bands: [{from,to,color}] */
+  function line(host, { labels, series, yMin, yMax, marks = [], bands = [], thresholds = [], ...opts }) {
+    const f = frame(host, opts);
+    const all = series.flatMap((s) => s.values.filter((v) => v != null && isFinite(v))).concat(thresholds.map((t) => t.value));
+    let lo = yMin ?? Math.min(0, ...all), hi = yMax ?? nice(Math.max(...all, 1) * 1.08);
+    if (hi <= lo) hi = lo + 1;
+    const n = labels.length;
+    const X = (i) => f.pad.l + (n <= 1 ? 0 : (f.iw * i) / (n - 1));
+    const Y = (v) => f.pad.t + f.ih - ((v - lo) / (hi - lo)) * f.ih;
+    bands.forEach((b) => el("rect", { x: X(b.from), y: f.pad.t, width: Math.max(2, X(b.to) - X(b.from)), height: f.ih, fill: b.color, class: "band" }, f.svg));
+    axes(f, lo, hi, labels, opts);
+    thresholds.forEach((t) => { el("line", { x1: f.pad.l, x2: f.pad.l + f.iw, y1: Y(t.value), y2: Y(t.value), stroke: t.color, "stroke-dasharray": "5 4", class: "thr" }, f.svg); if (t.label) el("text", { x: f.pad.l + f.iw - 4, y: Y(t.value) - 5, "text-anchor": "end", class: "tick", fill: t.color }, f.svg).textContent = t.label; });
+    series.forEach((s) => {
+      let d = "", started = false;
+      s.values.forEach((v, i) => { if (v == null || !isFinite(v)) { started = false; return; } d += `${started ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; started = true; });
+      if (s.area && d) { const idx = s.values.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0); el("path", { d: `${d}L${X(idx[idx.length - 1])},${Y(lo)}L${X(idx[0])},${Y(lo)}Z`, fill: s.color, opacity: 0.14 }, f.svg); }
+      el("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-dasharray": s.dash || "", "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+    });
+    marks.forEach((m) => { el("line", { x1: X(m.index), x2: X(m.index), y1: f.pad.t, y2: f.pad.t + f.ih, stroke: m.color, "stroke-width": 1.5, "stroke-dasharray": "3 3" }, f.svg); if (m.label) el("text", { x: X(m.index) + 4, y: f.pad.t + 12, class: "tick", fill: m.color }, f.svg).textContent = m.label; });
+    return f.svg;
+  }
+  /** bars: [{label, value, color}] horizontal */
+  function hbars(host, bars, { width = 520, row = 26, labelW = 170, valueFmt = fmt } = {}) {
+    const height = bars.length * row + 6;
+    const f = frame(host, { width, height, pad: { l: labelW, r: 56, t: 4, b: 2 } });
+    const max = Math.max(...bars.map((b) => b.value), 1e-9);
+    bars.forEach((b, i) => {
+      const y = 4 + i * row;
+      el("text", { x: labelW - 8, y: y + row / 2 + 4, "text-anchor": "end", class: "tick lbl" }, f.svg).textContent = b.label.length > 26 ? b.label.slice(0, 25) + "…" : b.label;
+      el("rect", { x: labelW, y: y + 4, width: Math.max(2, (f.iw * b.value) / max), height: row - 10, rx: 3, fill: b.color }, f.svg);
+      el("text", { x: labelW + Math.max(2, (f.iw * b.value) / max) + 6, y: y + row / 2 + 4, class: "tick" }, f.svg).textContent = valueFmt(b.value);
+    });
+  }
+  return { line, hbars, fmt, el };
+})();
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let R = null, sel = null;
+const nodeColor = (e) => e >= 0.05 ? "#c0264a" : e >= 0.01 ? "#9a5a12" : "#3b2a7a";
+async function api(p, o) { const r = await fetch(p, o); const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.detail || r.status); return b; }
+async function init() {
+  const names = await api("/api/samples");
+  names.forEach((n) => { const b = document.createElement("button"); b.textContent = n; b.dataset.n = n; b.onclick = () => load(n); $("#samples").appendChild(b); });
+  load(names.find((n) => n.includes("incident")) || names[0]);
+}
+async function load(n) { document.querySelectorAll("#samples button").forEach((b) => b.classList.toggle("on", b.dataset.n === n)); render(await api("/api/samples/" + encodeURIComponent(n))); }
+$("#file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; document.querySelectorAll("#samples button").forEach((b) => b.classList.remove("on")); try { render(await api("/api/analyze", { method: "POST", body: await f.text() })); } catch (err) { $("#side").innerHTML = `<p class="empty">${esc(err.message)}</p>`; } };
+function render(r) {
+  R = r; const s = r.summary;
+  $("#stats").innerHTML = [["traces", r.traces.toLocaleString()], ["services", s.services], ["p95 latency", s.trace_p95_ms + " ms"], ["traces w/ errors", (s.trace_error_rate * 100).toFixed(1) + "%"], ["single points of failure", s.spofs], ["cycles", s.cycles]].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  drawGraph();
+  const top = [...r.services].sort((a, b) => b.critical_path_share - a.critical_path_share).slice(0, 8);
+  Charts.hbars($("#cp"), top.map((x) => ({ label: x.name, value: x.critical_path_share * 100, color: x.name === top[0].name ? "#ff3df2" : "#7c5cff" })), { width: 760, labelW: 150, valueFmt: (v) => v.toFixed(1) + "%" });
+  $("#findings").innerHTML = r.findings.map((f) => `<div class="finding"><div class="t"><span class="sev ${f.severity}">${f.kind}</span><b>${esc(f.service || "")}</b></div>${esc(f.detail)}</div>`).join("") || '<p class="empty">No structural risks found.</p>';
+  select((r.findings.find((f) => f.kind === "ERROR_ORIGIN") || {}).service || r.services.find((x) => x.spof)?.name || r.services[0].name);
+}
+function drawGraph() {
+  const W = 1240, H = 560, maxX = Math.max(...R.services.map((s) => s.x), 1), NW = 128, NH = 42;
+  const P = Object.fromEntries(R.services.map((s) => [s.name, { x: 40 + (s.x / maxX) * (W - 80 - NW), y: 20 + s.y * (H - 40) - NH / 2 }]));
+  const maxC = Math.max(...R.edges.map((e) => e.calls));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Service dependency graph"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="#8b5cf6"/></marker><marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff4d6d"/></marker></defs>`;
+  R.edges.forEach((e) => {
+    const a = P[e.from], b = P[e.to]; const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2;
+    const back = x2 <= x1; const mx = (x1 + x2) / 2;
+    const d = back ? `M${a.x + NW / 2},${a.y}C${a.x + NW / 2},${a.y - 70} ${b.x + NW / 2},${b.y - 70} ${b.x + NW / 2},${b.y}` : `M${x1},${y1}C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+    const bad = e.error_rate > 0.02; const w = 1 + 5 * Math.sqrt(e.calls / maxC);
+    svg += `<path class="edge" d="${d}" stroke="${e.in_cycle ? "#ff3df2" : bad ? "#ff4d6d" : "#8b5cf6"}" stroke-opacity="${bad || e.in_cycle ? 0.95 : 0.55}" stroke-width="${w.toFixed(1)}" ${e.in_cycle ? 'stroke-dasharray="6 5"' : ""} marker-end="url(#${bad ? "arrR" : "arr"})"><title>${esc(e.from)} → ${esc(e.to)}: ${e.calls} calls, ${(e.error_rate * 100).toFixed(1)}% errors, p95 ${e.p95_ms} ms</title></path>`;
+  });
+  R.services.forEach((s) => {
+    const p = P[s.name];
+    svg += `<g class="node ${sel === s.name ? "sel" : ""}" data-n="${esc(s.name)}" tabindex="0" role="button" aria-label="${esc(s.name)}">${s.spof ? `<rect x="${p.x - 4}" y="${p.y - 4}" width="${NW + 8}" height="${NH + 8}" fill="none" stroke="#ffb020" stroke-width="2" stroke-dasharray="4 3" rx="13"/>` : ""}
+      <rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" fill="${nodeColor(s.error_rate)}" stroke="${s.entry ? "#00f0ff" : "#5b46b0"}" stroke-width="1.5"/>
+      <text x="${p.x + 10}" y="${p.y + 18}">${esc(s.name)}</text><text class="sub" x="${p.x + 10}" y="${p.y + 33}">p95 ${s.p95_ms}ms · ${(s.error_rate * 100).toFixed(1)}%</text></g>`;
+  });
+  $("#graph").innerHTML = svg + "</svg>";
+  document.querySelectorAll(".node").forEach((g) => { g.onclick = () => select(g.dataset.n); g.onkeydown = (e) => { if (e.key === "Enter") select(g.dataset.n); }; });
+}
+function select(name) {
+  sel = name; drawGraph();
+  const s = R.services.find((x) => x.name === name); if (!s) return;
+  const calls = R.edges.filter((e) => e.from === name), callers = R.edges.filter((e) => e.to === name);
+  $("#side").innerHTML = `<h2>${esc(name)}${s.spof ? " · SPOF" : ""}${s.entry ? " · entry" : ""}</h2>
+    <div class="kv"><div><span>error rate</span><b style="color:${s.error_rate > 0.02 ? "var(--red)" : "var(--green)"}">${(s.error_rate * 100).toFixed(2)}%</b></div><div><span>p50 / p95</span><b>${s.p50_ms} / ${s.p95_ms} ms</b></div>
+    <div><span>critical-path share</span><b>${(s.critical_path_share * 100).toFixed(1)}%</b></div><div><span>traffic through it</span><b>${(s.traffic_share * 100).toFixed(0)}%</b></div>
+    <div><span>spans</span><b>${s.spans.toLocaleString()}</b></div><div><span>errors that start here</span><b>${s.error_origin}</b></div></div>
+    <div class="deps"><b>If ${esc(name)} goes down</b>, ${(s.traffic_share * 100).toFixed(0)}% of requests touch it and ${s.dependents.length} services depend on it:<br>${s.dependents.map((d) => `<span class="chip">${esc(d)}</span>`).join("") || '<span class="empty">nothing upstream</span>'}</div>
+    <p class="deps" style="margin-top:12px"><b>Calls</b><br>${calls.map((e) => `<span class="chip">→ ${esc(e.to)} · ${e.calls} · ${(e.error_rate * 100).toFixed(1)}%</span>`).join("") || '<span class="empty">leaf service</span>'}</p>
+    <p class="deps"><b>Called by</b><br>${callers.map((e) => `<span class="chip">${esc(e.from)} →</span>`).join("") || '<span class="empty">entry point</span>'}</p>`;
+}
+init().catch((e) => { $("#side").innerHTML = `<p class="empty">API not reachable: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>
